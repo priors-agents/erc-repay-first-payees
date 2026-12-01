@@ -55,6 +55,63 @@ contract MockToken {
     }
 }
 
+/// @notice A plain ERC-20 whose `transfer` can be told, per recipient, to refuse, as a token that blocks an address or
+///         lets a receiver turn transfers away does: by reverting, by returning false, or by returning one byte where a
+///         bool is expected. It can also move the tokens and return nothing, as USDT's `transfer` does.
+contract RefusingToken {
+    enum Mode {
+        Accept,
+        AcceptReturningNothing,
+        Revert,
+        ReturnFalse,
+        ReturnShort
+    }
+
+    mapping(address => uint256) public balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+    mapping(address => Mode) public modeFor;
+
+    function setMode(address to, Mode mode) external {
+        modeFor[to] = mode;
+    }
+
+    function mint(address to, uint256 amount) external {
+        balanceOf[to] += amount;
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        return true;
+    }
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        Mode mode = modeFor[to];
+        if (mode == Mode.Revert) revert("recipient blocked");
+        if (mode == Mode.ReturnFalse) return false;
+        if (mode == Mode.ReturnShort) {
+            assembly {
+                mstore(0, shl(248, 1))
+                return(0, 1)
+            }
+        }
+        balanceOf[msg.sender] -= amount;
+        balanceOf[to] += amount;
+        if (mode == Mode.AcceptReturningNothing) {
+            assembly {
+                return(0, 0)
+            }
+        }
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) external returns (bool) {
+        allowance[from][msg.sender] -= amount;
+        balanceOf[from] -= amount;
+        balanceOf[to] += amount;
+        return true;
+    }
+}
+
 /// @notice A creditor that is owed a set amount per agent and pulls what it is given, up to that amount.
 contract MockCreditor is IRepayFirstCreditor {
     mapping(uint256 => uint256) public owed;

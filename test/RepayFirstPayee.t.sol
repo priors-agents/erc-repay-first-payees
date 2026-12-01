@@ -8,6 +8,7 @@ import {RepayFirstPayee, RepayFirstPayeeFactory} from "../src/RepayFirstPayee.so
 import {
     MockRegistry,
     MockToken,
+    RefusingToken,
     MockCreditor,
     RevertingCreditor,
     GreedyCreditor,
@@ -352,6 +353,81 @@ contract RepayFirstPayeeTest is Test {
         assertEq(forwarded, 0);
         assertEq(usd.balanceOf(address(lenderA)), 30e6);
         assertEq(usd.balanceOf(address(payee)), 70e6); // kept, not lost to the zero address
+    }
+
+    /// @dev The owner chooses the beneficiary, and a token may refuse transfers to it (an address it blocks, or one that
+    ///      turns transfers away). A sweep then still pays the creditors, forwards nothing, and leaves the rest in the
+    ///      payee outside any reserve.
+    function _sweepToARefusedBeneficiary(RefusingToken.Mode refusal)
+        internal
+        returns (RefusingToken token, address wallet)
+    {
+        token = new RefusingToken();
+        wallet = makeAddr("wallet");
+        vm.prank(owner);
+        payee.setBeneficiary(wallet);
+        token.setMode(wallet, refusal);
+        _add(address(lenderA), 10_000);
+        _add(address(lenderB), 10_000);
+        lenderA.setOwed(AGENT, 30e6);
+        lenderB.setOwed(AGENT, 20e6);
+        lenderB.setTakeBps(5_000); // takes half of what it is offered: 10e6 stays in reserve for it
+        token.mint(address(payee), 100e6);
+
+        vm.expectEmit(true, true, false, true, address(payee));
+        emit Reserved(address(lenderB), address(token), 10e6);
+        vm.expectEmit(true, false, false, true, address(payee));
+        emit Swept(address(token), 40e6, 0);
+        (uint256 toCreditors, uint256 forwarded) = payee.sweep(address(token));
+        assertEq(toCreditors, 40e6);
+        assertEq(forwarded, 0);
+        assertEq(token.balanceOf(address(lenderA)), 30e6);
+        assertEq(token.balanceOf(address(lenderB)), 10e6);
+        assertEq(token.balanceOf(wallet), 0);
+        assertEq(payee.reserved(address(lenderA), address(token)), 0);
+        assertEq(payee.reserved(address(lenderB), address(token)), 10e6);
+        assertEq(token.balanceOf(address(payee)), 60e6); // lenderB's reserve, and 50e6 outside any reserve
+        lenderB.setTakeBps(10_000);
+    }
+
+    /// @dev The next sweep pays lenderB its reserve and forwards the 50e6 the refused sweep kept.
+    function _sweepAgainForwardsTheRest(RefusingToken token, address to) internal {
+        (uint256 toCreditors, uint256 forwarded) = payee.sweep(address(token));
+        assertEq(toCreditors, 10e6);
+        assertEq(forwarded, 50e6);
+        assertEq(token.balanceOf(to), 50e6);
+        assertEq(token.balanceOf(address(payee)), 0);
+    }
+
+    function test_sweep_aBeneficiaryTheTokenRefusesByReverting_stillPaysTheCreditors_andKeepsTheRest() public {
+        (RefusingToken token,) = _sweepToARefusedBeneficiary(RefusingToken.Mode.Revert);
+        address wallet2 = makeAddr("wallet2");
+        vm.prank(owner);
+        payee.setBeneficiary(wallet2); // one the token accepts
+        _sweepAgainForwardsTheRest(token, wallet2);
+    }
+
+    function test_sweep_aBeneficiaryTheTokenRefusesByReturningFalse_stillPaysTheCreditors_andKeepsTheRest() public {
+        (RefusingToken token, address wallet) = _sweepToARefusedBeneficiary(RefusingToken.Mode.ReturnFalse);
+        token.setMode(wallet, RefusingToken.Mode.Accept); // the token accepts the beneficiary again
+        _sweepAgainForwardsTheRest(token, wallet);
+    }
+
+    function test_sweep_aTransferReturningLessThanABool_countsAsRefused() public {
+        (RefusingToken token, address wallet) = _sweepToARefusedBeneficiary(RefusingToken.Mode.ReturnShort);
+        token.setMode(wallet, RefusingToken.Mode.Accept);
+        _sweepAgainForwardsTheRest(token, wallet);
+    }
+
+    function test_sweep_aTokenWhoseTransferReturnsNothing_stillForwards() public {
+        RefusingToken token = new RefusingToken();
+        token.setMode(owner, RefusingToken.Mode.AcceptReturningNothing);
+        token.mint(address(payee), 100e6);
+        (uint256 toCreditors, uint256 forwarded) = payee.sweep(address(token));
+        assertEq(toCreditors, 0);
+        assertEq(forwarded, 100e6);
+        assertEq(token.balanceOf(owner), 100e6);
+        assertEq(token.balanceOf(address(payee)), 0);
     }
 
     function test_sweep_emptyBalance_isANoOp() public {

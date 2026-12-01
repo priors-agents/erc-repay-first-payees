@@ -218,11 +218,17 @@ contract RepayFirstPayee is IRepayFirstPayee, IRepayFirstProvider, IERC165 {
         }
 
         address to = beneficiary();
-        if (to != address(0)) {
-            forwarded = remaining;
-            if (forwarded > 0 && !t.transfer(to, forwarded)) revert TransferFailed();
-        }
+        if (to != address(0) && remaining > 0 && _forward(token, to, remaining)) forwarded = remaining;
         emit Swept(token, toCreditors, forwarded);
+    }
+
+    /// @dev A transfer to the beneficiary that the token refuses (it reverts, returns false, or returns data that is not
+    ///      an encoded true) fails no sweep: the owner chooses the beneficiary, so it cannot stop the creditors being
+    ///      paid. What was not forwarded stays here outside any reserve, for the next sweep. A token that returns
+    ///      nothing is taken to have made the transfer.
+    function _forward(address token, address to, uint256 amount) private returns (bool) {
+        (bool ok, bytes memory ret) = token.call(abi.encodeCall(IERC20Approve.transfer, (to, amount)));
+        return ok && (ret.length == 0 || (ret.length >= 32 && abi.decode(ret, (uint256)) == 1));
     }
 
     /// @dev What each creditor is owed now; its reserve lowered to that, so a reserve above what is owed is released; and
