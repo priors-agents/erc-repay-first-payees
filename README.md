@@ -13,8 +13,11 @@ An optional section, "Paying holders after creditors", lets an agent pay the hol
 token from what its creditors leave: the token is the payee's beneficiary, never a creditor, and books what a sweep
 sends it with `syncFromPayee`, so lenders stay senior and holders come last.
 
-**Status: draft, submitted as [ethereum/ERCs#2108](https://github.com/ethereum/ERCs/pull/2108).** The text is in
-[`ERCS/erc-8464.md`](ERCS/erc-8464.md). The editors assigned it ERC-8464 on 2026-10-27. Discussion: [Ethereum
+**Status: Draft, on ethereum/ERCs master:
+[`ERCS/erc-8464.md`](https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8464.md).** Merged on 2026-12-01
+([ethereum/ERCs#2108](https://github.com/ethereum/ERCs/pull/2108)), then updated by
+[#2279](https://github.com/ethereum/ERCs/pull/2279). The copy in [`ERCS/erc-8464.md`](ERCS/erc-8464.md) is master's at
+`f0c21dec`. The editors assigned it ERC-8464 on 2026-10-27. Discussion: [Ethereum
 Magicians](https://ethereum-magicians.org/t/erc-8464-agent-repay-first-payees/30025).
 
 ## Why
